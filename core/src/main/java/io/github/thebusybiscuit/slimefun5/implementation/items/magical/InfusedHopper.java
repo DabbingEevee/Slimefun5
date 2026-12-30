@@ -83,7 +83,7 @@ public class InfusedHopper extends SimpleSlimefunItem<BlockTicker> {
                 }
 
                 Inventory inventory = ((Hopper) b.getState()).getInventory();
-                ItemStack[] contents = inventory.getStorageContents();
+				ItemStack[] contents = inventory.getContents();
                 int maxStackSize = inventory.getMaxStackSize();
 
                 Location l = b.getLocation().add(0.5, 1.2, 0.5);
@@ -133,7 +133,7 @@ public class InfusedHopper extends SimpleSlimefunItem<BlockTicker> {
             ItemStack current = updated[i];
             int amount = 0;
 
-            if (current != null && !current.getType().isAir()) {
+            if (current != null && current.getType() != Material.AIR) {
                 if (!current.isSimilar(stack)) {
                     continue;
                 }
