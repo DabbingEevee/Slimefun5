@@ -91,16 +91,22 @@ public class InfusedHopper extends SimpleSlimefunItem<BlockTicker> {
                 boolean playSound = false;
 
                 // Check for any nearby Items that can be picked up
-                for (Entity item : EntityCompat.getNearbyEntities(b.getWorld(), l, range, range, range, n -> isValidItem(l, n))) {
-                    ItemStack[] updated = simulateInsertion(contents, ((Item) item).getItemStack(), maxStackSize);
+                for (Entity entity : EntityCompat.getNearbyEntities(b.getWorld(), l, range, range, range, n -> isValidItem(l, n))) {
+                    Item item = (Item) entity;
 
-                    if (updated == null) {
+                    if (!item.isValid()) {
                         continue;
                     }
 
-                    item.setVelocity(new Vector(0, 0.1, 0));
+                    ItemStack stack = item.getItemStack();
+                    ItemStack[] updated = contents.clone();
+                    int accepted = simulateInsertion(updated, stack, maxStackSize);
 
-                    if (item.teleport(l)) {
+                    if (accepted <= 0) {
+                        continue;
+                    }
+
+                    if (teleportItem(item, stack, accepted, l)) {
                         // Reserve space for this item so later teleports cannot overbook the hopper.
                         contents = updated;
                         playSound = true;
@@ -123,9 +129,37 @@ public class InfusedHopper extends SimpleSlimefunItem<BlockTicker> {
         };
     }
 
-    // Simulate insertion without modifying the actual inventory or its ItemStacks.
-    private ItemStack[] simulateInsertion(ItemStack[] contents, ItemStack stack, int maxStackSize) {
-        ItemStack[] updated = contents.clone();
+    private boolean teleportItem(Item item, ItemStack stack, int amount, Location location) {
+        if (amount == stack.getAmount()) {
+            if (!item.teleport(location)) {
+                return false;
+            }
+
+            item.setVelocity(new Vector(0, 0.1, 0));
+            return true;
+        }
+
+        ItemStack moved = stack.clone();
+        moved.setAmount(amount);
+
+        ItemStack remaining = stack.clone();
+        remaining.setAmount(stack.getAmount() - amount);
+
+        // Only reduce the original stack if the split item was successfully spawned.
+        Item split = item.getWorld().dropItem(location, moved);
+
+        if (!split.isValid()) {
+            return false;
+        }
+
+        split.setPickupDelay(item.getPickupDelay());
+        split.setVelocity(new Vector(0, 0.1, 0));
+        item.setItemStack(remaining);
+        return true;
+    }
+
+    // Simulate insertion into a copied array without modifying the actual inventory or its ItemStacks.
+    private int simulateInsertion(ItemStack[] updated, ItemStack stack, int maxStackSize) {
         int remaining = stack.getAmount();
         int limit = Math.min(maxStackSize, stack.getMaxStackSize());
 
@@ -152,7 +186,7 @@ public class InfusedHopper extends SimpleSlimefunItem<BlockTicker> {
             remaining -= accepted;
         }
 
-        return remaining == 0 ? updated : null;
+        return stack.getAmount() - remaining;
     }
 
     private boolean isValidItem(@Nonnull Location l, @Nonnull Entity entity) {
