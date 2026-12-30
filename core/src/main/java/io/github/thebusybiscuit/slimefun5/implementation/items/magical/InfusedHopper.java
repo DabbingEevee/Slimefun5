@@ -8,8 +8,10 @@ import javax.annotation.ParametersAreNonnullByDefault;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.Hopper;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 
@@ -80,15 +82,29 @@ public class InfusedHopper extends SimpleSlimefunItem<BlockTicker> {
                     }
                 }
 
+                Inventory inventory = ((Hopper) b.getState()).getInventory();
+                ItemStack[] contents = inventory.getStorageContents();
+                int maxStackSize = inventory.getMaxStackSize();
+
                 Location l = b.getLocation().add(0.5, 1.2, 0.5);
                 double range = radius.getValue();
                 boolean playSound = false;
 
                 // Check for any nearby Items that can be picked up
                 for (Entity item : EntityCompat.getNearbyEntities(b.getWorld(), l, range, range, range, n -> isValidItem(l, n))) {
+                    ItemStack[] updated = simulateInsertion(contents, ((Item) item).getItemStack(), maxStackSize);
+
+                    if (updated == null) {
+                        continue;
+                    }
+
                     item.setVelocity(new Vector(0, 0.1, 0));
-                    item.teleport(l);
-                    playSound = true;
+
+                    if (item.teleport(l)) {
+                        // Reserve space for this item so later teleports cannot overbook the hopper.
+                        contents = updated;
+                        playSound = true;
+                    }
                 }
 
                 /*
@@ -105,6 +121,38 @@ public class InfusedHopper extends SimpleSlimefunItem<BlockTicker> {
                 return true;
             }
         };
+    }
+
+    // Simulate insertion without modifying the actual inventory or its ItemStacks.
+    private ItemStack[] simulateInsertion(ItemStack[] contents, ItemStack stack, int maxStackSize) {
+        ItemStack[] updated = contents.clone();
+        int remaining = stack.getAmount();
+        int limit = Math.min(maxStackSize, stack.getMaxStackSize());
+
+        for (int i = 0; i < updated.length && remaining > 0; i++) {
+            ItemStack current = updated[i];
+            int amount = 0;
+
+            if (current != null && !current.getType().isAir()) {
+                if (!current.isSimilar(stack)) {
+                    continue;
+                }
+
+                amount = current.getAmount();
+            }
+
+            int accepted = Math.min(remaining, limit - amount);
+
+            if (accepted <= 0) {
+                continue;
+            }
+
+            updated[i] = stack.clone();
+            updated[i].setAmount(amount + accepted);
+            remaining -= accepted;
+        }
+
+        return remaining == 0 ? updated : null;
     }
 
     private boolean isValidItem(@Nonnull Location l, @Nonnull Entity entity) {
